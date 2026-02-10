@@ -1,0 +1,98 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+
+
+// Intentionally BUGGY credit card utilization app
+// Notes: This file intentionally contains logic, state, and UX bugs for practice.
+// ⚠️ Do NOT use this in production.
+
+
+export default function BuggyCreditUtilizationApp() {
+const [cards, setCards] = useState([
+{ id: 1, name: "Everyday", limit: 5000, balance: 1200 },
+{ id: 2, name: "Travel", limit: 12000, balance: 4000 },
+]);
+const [newCard, setNewCard] = useState({ name: "", limit: "", balance: "" });
+const [goal, setGoal] = useState(29); // target utilization %
+const idCounter = useRef(3);
+
+
+// --- BUG: Wrong formula for total utilization (uses average of per-card percentages instead of total balance / total limit) ---
+const utilization = useMemo(() => {
+if (!cards.length) return 0;
+// BUG: per-card average skews the result vs. overall utilization
+const avg =
+cards.reduce((sum, c) => sum + ((Number(c.balance) || 0) / (Number(c.limit) || 1)) * 100, 0) /
+cards.length;
+// BUG: rounds down aggressively, hiding risk just below thresholds
+return Math.floor(avg);
+}, [cards]);
+
+
+// --- BUG: Derived totals mis-handle NaN/empty values and allow negatives ---
+const totals = useMemo(() => {
+const totalLimit = cards.reduce((s, c) => s + Number(c.limit), 0); // BUG: Number("") => 0 is fine, but Number(" ") => 0; negatives allowed
+const totalBalance = cards.reduce((s, c) => s + Number(c.balance), 0);
+return { totalLimit, totalBalance };
+}, [cards]);
+
+
+// --- BUG: Persist to localStorage with stale snapshot (missing dependency) and fragile parse ---
+useEffect(() => {
+try {
+const raw = localStorage.getItem("cards");
+if (raw) {
+// BUG: no schema validation; any shape will set state
+setCards(JSON.parse(raw));
+}
+} catch (e) {
+// swallow
+}
+// eslint-disable-next-line react-hooks/exhaustive-deps
+}, []);
+
+
+useEffect(() => {
+// BUG: forgets to include `cards` in deps sometimes; also persists even when invalid values present
+try {
+localStorage.setItem("cards", JSON.stringify(cards));
+} catch {}
+}, [cards, goal]); // BUG: `goal` doesn’t affect stored data
+
+
+// --- BUG: Mutates state item directly then sets, causing React to skip updates sometimes ---
+const updateCard = (id, patch) => {
+const next = cards.map((c) => {
+if (c.id === id) {
+Object.assign(c, patch); // BUG: direct mutation
+}
+return c;
+});
+setCards(next);
+};
+
+
+// --- BUG: Allows adding invalid rows (empty name, NaN, negatives, very large) ---
+const addCard = () => {
+const id = idCounter.current++;
+setCards([
+...cards,
+{
+id,
+name: newCard.name || `Card ${id}`,
+limit: parseFloat(newCard.limit), // BUG: NaN allowed
+balance: parseFloat(newCard.balance), // BUG: NaN allowed
+},
+]);
+setNewCard({ name: "", limit: "", balance: "" });
+};
+
+
+// --- BUG: Removes using array index assumption (can delete wrong item if list reorders) ---
+const removeCard = (id) => {
+const idx = cards.findIndex((c) => c.id === id);
+cards.splice(idx, 1); // BUG: mutates array in place
+setCards(cards); // BUG: setting same ref
+};
+
+
+}
